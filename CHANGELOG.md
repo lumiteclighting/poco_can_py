@@ -10,5 +10,8 @@
   Both now clamp to 253 instead.
 - **Behaviour change: `decode_outch_status()`** returns `None` for `input_voltage_mv` / `current_ma` when the Poco reports
   0xFF ("not available") instead of 51000 mV / 25500 mA. The Level 0 example GUI shows "n/a".
+- **Fix: `encode_vsw_delta_brightness()` raised `struct.error` for negative deltas**; it now sends the signed 8-bit value.
+- `encode_enumerate_request(flags=0, send_command=15)` can now carry the Send Command (expander on/off, reboot); the
+  default is unchanged on the wire for a broadcast (`E8 9D 80 00 FF FF FF FF`).
 - Tests: byte-level checks against the protocol doc (`tests/test_vsw_and_status.py`); the stale PocoFx-start test now
   expects the current layout (action, switch, PocoFx id).

@@ -5,7 +5,9 @@ import pytest
 from poco_can.poco_can_protocol import (
     VSwAction,
     decode_outch_status,
+    encode_enumerate_request,
     encode_outch_pli_t2p,
+    encode_vsw_delta_brightness,
     encode_vsw_pocofx_start,
     encode_vsw_simple_action,
     encode_vsw_state_query,
@@ -41,3 +43,16 @@ def test_status_not_available_is_none_not_51_volts():
     assert na["input_voltage_mv"] is None and na["current_ma"] is None
     ok = decode_outch_status(HEADER + bytes((32, 4, 3, 1, 60, 5)))
     assert ok["input_voltage_mv"] == 12000 and ok["current_ma"] == 500
+
+
+@pytest.mark.parametrize("delta,byte", [(32, 32), (0, 0), (-1, 0xFF), (-5, 0xFB), (-128, 0x80), (127, 0x7F), (300, 0x7F), (-300, 0x80)])
+def test_vsw_delta_brightness_is_signed_8_bit(delta, byte):
+    # raised struct.error for every negative delta (the "dim down" case)
+    assert encode_vsw_delta_brightness(2, delta) == HEADER + bytes((0x06, 5, 2, byte, 0xFF, 0xFF))
+
+
+def test_enumerate_request_default_matches_what_a_poco_broadcasts_and_send_command_is_explicit():
+    assert encode_enumerate_request() == bytes.fromhex("E89D8000FFFFFFFF")
+    assert encode_enumerate_request(send_command=3)[4] == 0xF3  # reboot: only when asked for
+    with pytest.raises(ValueError):
+        encode_enumerate_request(send_command=16)

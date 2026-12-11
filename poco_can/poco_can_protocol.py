@@ -244,7 +244,7 @@ def encode_vsw_delta_brightness(switch_id: int, delta: int) -> bytes:
     # Clamp delta to valid range
     delta = max(-128, min(127, delta))
 
-    return _pack_vsw_common(ProprietaryID.VSW_DELTABRIGHT, VSwAction.T2BD, (switch_id & 0xFF), delta, 0xFF, 0xFF)
+    return _pack_vsw_common(ProprietaryID.VSW_DELTABRIGHT, VSwAction.T2BD, (switch_id & 0xFF), delta & 0xFF, 0xFF, 0xFF)  # signed 8-bit, two's complement
 
 
 def encode_vsw_pocofx_start(switch_id: int, pocofx_id: int) -> bytes:
@@ -953,7 +953,10 @@ def decode_fault_flags(fault_flags: int) -> dict:
     }
 
 
-def encode_enumerate_request() -> bytes:
+SEND_COMMAND_UNUSED = 0xF  # "unused/reserved": what a Poco itself broadcasts. 0 = "No Action". Neither acts on the device.
+
+
+def encode_enumerate_request(flags: int = 0, send_command: int = SEND_COMMAND_UNUSED) -> bytes:
     """
     Encode PID 128: Enumerate Request for device discovery.
 
@@ -961,7 +964,14 @@ def encode_enumerate_request() -> bytes:
     Field layout:
     - Bytes 0-2: Proprietary header
     - Byte 3: Request flags (0 = full device info)
-    - Bytes 4-7: Unused/Reserved (0xFF)
+    - Byte 4: lower nibble Send Command (protocol 2.0+; sent to ONE device, not broadcast):
+              0 No Action, 1 Enable Expander Mode, 2 Disable Expander Mode, 3 REBOOT, 15 unused (default);
+              upper nibble 0xF reserved
+    - Bytes 5-7: Unused/Reserved (0xFF)
+
+    Args:
+        flags: Request flags (0 = full device info)
+        send_command: Action for the receiving Poco. The default (15) and 0 do nothing; 1-3 change or reboot the device.
 
     Returns:
         8 bytes ready to send as CAN data
@@ -971,11 +981,9 @@ def encode_enumerate_request() -> bytes:
         NMEA2K_INDUSTRY_MARINE,
         ProprietaryID.ENUMERATE_REQUEST
     )
-
-    payload = struct.pack('B', 0)  # Request flags
-    padding = b'\xFF\xFF\xFF\xFF'  # Unused bytes
-
-    return header + payload + padding
+    if not 0 <= send_command <= 15:
+        raise ValueError("send_command must be 0..15")
+    return header + bytes((flags & 0xFF, 0xF0 | send_command, 0xFF, 0xFF, 0xFF))
 
 
 def decode_enumerate_response(data: bytes) -> Optional[dict]:
