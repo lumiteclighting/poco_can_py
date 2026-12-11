@@ -113,17 +113,22 @@ class ChannelStatusWidget(QWidget):
             self.output_label.setStyleSheet("font-weight: bold; color: #00ff00;")
 
         # Input Voltage (highlight if low - indicates blown fuse)
+        # (a negative value means "not available": the Poco reported 0xFF)
         voltage_v = input_voltage / 1000.0
-        self.voltage_label.setText(f"{voltage_v:.1f}V")
-        if voltage_v < 8.0:  # Low voltage - possible blown fuse
+        self.voltage_label.setText("n/a" if input_voltage < 0 else f"{voltage_v:.1f}V")
+        if input_voltage < 0:
+            self.voltage_label.setStyleSheet("font-weight: bold; color: #666666;")
+        elif voltage_v < 8.0:  # Low voltage - possible blown fuse
             self.voltage_label.setStyleSheet("font-weight: bold; color: #ff4444; background-color: #440000;")
         else:
             self.voltage_label.setStyleSheet("font-weight: bold; color: #ffaa00;")
 
         # Current
         current_a = current / 1000.0
-        self.current_label.setText(f"{current_a:.2f}A")
-        if current_a > 10.0:  # High current warning
+        self.current_label.setText("n/a" if current < 0 else f"{current_a:.2f}A")
+        if current < 0:
+            self.current_label.setStyleSheet("font-weight: bold; color: #666666;")
+        elif current_a > 10.0:  # High current warning
             self.current_label.setStyleSheet("font-weight: bold; color: #ffaa00; background-color: #443300;")
         else:
             self.current_label.setStyleSheet("font-weight: bold; color: #00aaff;")
@@ -402,8 +407,10 @@ class ChannelOutputCommandsGUI(QMainWindow):
 
     def _on_channel_status_update(self, channel, mode, output_level, input_voltage_mv, current_ma):
         """Called when channel status is received from CAN bus (thread-safe)"""
-        # Emit signal to handle GUI updates on main thread
-        self.channel_status_signal.emit(channel, mode, output_level, input_voltage_mv, current_ma)
+        # Emit signal to handle GUI updates on main thread. The Qt signal carries ints: None ("not available") becomes -1.
+        self.channel_status_signal.emit(channel, mode, output_level,
+                                        -1 if input_voltage_mv is None else input_voltage_mv,
+                                        -1 if current_ma is None else current_ma)
 
     def _update_channel_status_safe(self, channel, mode, output_level, input_voltage_mv, current_ma):
         """Thread-safe method to update channel status display"""
@@ -415,7 +422,9 @@ class ChannelOutputCommandsGUI(QMainWindow):
             # Log status updates
             mode_names = {0: "OFF", 1: "BIN", 2: "PWM", 3: "PLI"}
             mode_str = mode_names.get(mode, f"UNK({mode})")
-            self._log(f"Status Ch{channel}: {mode_str}, Level={output_level}, {input_voltage_mv/1000:.1f}V, {current_ma/1000:.2f}A")
+            volt_str = "n/a" if input_voltage_mv < 0 else format(input_voltage_mv / 1000, ".1f")
+            amp_str = "n/a" if current_ma < 0 else format(current_ma / 1000, ".2f")
+            self._log(f"Status Ch{channel}: {mode_str}, Level={output_level}, {volt_str}V, {amp_str}A")
 
     def _create_binary_tab(self):
         """Create tab for: Binary channel control"""

@@ -45,7 +45,7 @@ class VSwAction(IntEnum):
     """Virtual Switch Action IDs for PID 1: Simple Actions
     Valid action IDs range from 0-65 for CAN protocol use.
     """
-    NO_ACTION = 0      # Just return state, no change
+    DEFAULT = 0        # "Default" action, typically Toggle (NOT a no-op)
     OFF = 1            # Turn off (Bright=0)
     ON = 2             # Turn on (default HSB)
     DIM_DOWN = 3       # Brightness -10%
@@ -64,6 +64,7 @@ class VSwAction(IntEnum):
     PLAY_PAUSE = 31    # Toggle PocoFx/pattern play/pause
     TOGGLE = 32        # Toggle On/Off and Scene Select advance
     ON_SCENE_1 = 33    # Choose Scene Select child switch 1
+    NO_ACTION = 255    # No action: just return the switch state (used to poll)
     # ON_SCENE_2 through ON_SCENE_33 = 34-65
 
 
@@ -266,7 +267,7 @@ def encode_vsw_pocofx_start(switch_id: int, pocofx_id: int) -> bytes:
         8 bytes ready to send as CAN data
     """
 
-    return _pack_vsw_common(ProprietaryID.VSW_POCOFX_ID, VSwAction.POCOFX_START, (switch_id & 0xFD), (pocofx_id & 0xFF), 0xFF, 0xFF)
+    return _pack_vsw_common(ProprietaryID.VSW_POCOFX_ID, VSwAction.POCOFX_START, min(switch_id, 253), (pocofx_id & 0xFF), 0xFF, 0xFF)
 
 
 def encode_outch_binary_channel(channel: int, state: int) -> bytes:
@@ -602,7 +603,7 @@ def encode_outch_pli_t2p(channel: int, pattern: int,
     pattern = max(0, min(253, pattern))
 
     # Byte 5: Pattern ID (full 8 bits)
-    byte6 = pattern & 0xFD # 253
+    byte6 = min(pattern, 253)  # 254/255 are reserved
     # Byte 7: Reserved
     byte7 = 0xFF
 
@@ -903,6 +904,7 @@ def decode_outch_status(data: bytes) -> dict:
 
     Returns:
         dict with channel, mode, output_level, input_voltage_mv, current_ma, fault_flags
+        (input_voltage_mv / current_ma are None when the Poco reports 0xFF, "not available")
     """
     if len(data) < 8:
         raise ValueError("Invalid data length for PID 32")
@@ -919,9 +921,9 @@ def decode_outch_status(data: bytes) -> dict:
     voltage_units = data[6]  # 200mV units
     current_units = data[7]  # 100mA units
 
-    # Convert units
-    input_voltage_mv = voltage_units * 200
-    current_ma = current_units * 100
+    # Convert units. 0xFF means "not available" (protocol doc): report None, not 51 V / 25.5 A.
+    input_voltage_mv = None if voltage_units == 0xFF else voltage_units * 200
+    current_ma = None if current_units == 0xFF else current_units * 100
 
     return {
         'channel': channel,

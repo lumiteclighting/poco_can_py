@@ -16,3 +16,6 @@ dist/
 *.tar.gz
 poco-stability-monitor-*
 *.swp
+*.egg-info/
+build/
+dist/
