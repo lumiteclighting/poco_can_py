@@ -1,0 +1,21 @@
+[build-system]
+requires = ["setuptools>=64"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "poco-can"
+version = "0.2.0"
+description = "Python implementation of the Lumitec Poco proprietary CAN protocol (NMEA 2000 / J1939 PGN 61184), Levels 0-2"
+readme = "README.md"
+requires-python = ">=3.8"
+dependencies = ["python-can>=4.0"]
+
+[project.optional-dependencies]
+gui = ["PyQt5>=5.15"]
+dev = ["pytest>=7"]
+
+[tool.setuptools]
+packages = ["poco_can"]
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]

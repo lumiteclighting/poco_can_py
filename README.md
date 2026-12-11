@@ -51,6 +51,15 @@ Python library and examples for controlling the [Lumitec Poco Digital Lighting C
 
 TODO. (See Windows section of: https://python-can.readthedocs.io/en/stable/installation.html)
 
+## Install as a library
+
+```sh
+pip install "git+https://github.com/lumiteclighting/poco_can_py@v0.2.0"          # protocol + python-can
+pip install "poco-can[gui] @ git+https://github.com/lumiteclighting/poco_can_py@v0.2.0"   # plus PyQt5 for the examples
+```
+
+`poco_can.poco_can_protocol` is pure encode/decode and needs no CAN bus. See CHANGELOG.md.
+
 ## Quick Start
 
 ### Clone this repository

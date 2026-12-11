@@ -45,7 +45,7 @@ class VSwAction(IntEnum):
     """Virtual Switch Action IDs for PID 1: Simple Actions
     Valid action IDs range from 0-65 for CAN protocol use.
     """
-    NO_ACTION = 0      # Just return state, no change
+    DEFAULT = 0        # "Default" action, typically Toggle (NOT a no-op)
     OFF = 1            # Turn off (Bright=0)
     ON = 2             # Turn on (default HSB)
     DIM_DOWN = 3       # Brightness -10%
@@ -64,6 +64,7 @@ class VSwAction(IntEnum):
     PLAY_PAUSE = 31    # Toggle PocoFx/pattern play/pause
     TOGGLE = 32        # Toggle On/Off and Scene Select advance
     ON_SCENE_1 = 33    # Choose Scene Select child switch 1
+    NO_ACTION = 255    # No action: just return the switch state (used to poll)
     # ON_SCENE_2 through ON_SCENE_33 = 34-65
 
 
@@ -243,7 +244,7 @@ def encode_vsw_delta_brightness(switch_id: int, delta: int) -> bytes:
     # Clamp delta to valid range
     delta = max(-128, min(127, delta))
 
-    return _pack_vsw_common(ProprietaryID.VSW_DELTABRIGHT, VSwAction.T2BD, (switch_id & 0xFF), delta, 0xFF, 0xFF)
+    return _pack_vsw_common(ProprietaryID.VSW_DELTABRIGHT, VSwAction.T2BD, (switch_id & 0xFF), delta & 0xFF, 0xFF, 0xFF)  # signed 8-bit, two's complement
 
 
 def encode_vsw_pocofx_start(switch_id: int, pocofx_id: int) -> bytes:
@@ -266,7 +267,7 @@ def encode_vsw_pocofx_start(switch_id: int, pocofx_id: int) -> bytes:
         8 bytes ready to send as CAN data
     """
 
-    return _pack_vsw_common(ProprietaryID.VSW_POCOFX_ID, VSwAction.POCOFX_START, (switch_id & 0xFD), (pocofx_id & 0xFF), 0xFF, 0xFF)
+    return _pack_vsw_common(ProprietaryID.VSW_POCOFX_ID, VSwAction.POCOFX_START, min(switch_id, 253), (pocofx_id & 0xFF), 0xFF, 0xFF)
 
 
 def encode_outch_binary_channel(channel: int, state: int) -> bytes:
@@ -602,7 +603,7 @@ def encode_outch_pli_t2p(channel: int, pattern: int,
     pattern = max(0, min(253, pattern))
 
     # Byte 5: Pattern ID (full 8 bits)
-    byte6 = pattern & 0xFD # 253
+    byte6 = min(pattern, 253)  # 254/255 are reserved
     # Byte 7: Reserved
     byte7 = 0xFF
 
@@ -903,6 +904,7 @@ def decode_outch_status(data: bytes) -> dict:
 
     Returns:
         dict with channel, mode, output_level, input_voltage_mv, current_ma, fault_flags
+        (input_voltage_mv / current_ma are None when the Poco reports 0xFF, "not available")
     """
     if len(data) < 8:
         raise ValueError("Invalid data length for PID 32")
@@ -919,9 +921,9 @@ def decode_outch_status(data: bytes) -> dict:
     voltage_units = data[6]  # 200mV units
     current_units = data[7]  # 100mA units
 
-    # Convert units
-    input_voltage_mv = voltage_units * 200
-    current_ma = current_units * 100
+    # Convert units. 0xFF means "not available" (protocol doc): report None, not 51 V / 25.5 A.
+    input_voltage_mv = None if voltage_units == 0xFF else voltage_units * 200
+    current_ma = None if current_units == 0xFF else current_units * 100
 
     return {
         'channel': channel,
@@ -951,7 +953,10 @@ def decode_fault_flags(fault_flags: int) -> dict:
     }
 
 
-def encode_enumerate_request() -> bytes:
+SEND_COMMAND_UNUSED = 0xF  # "unused/reserved": what a Poco itself broadcasts. 0 = "No Action". Neither acts on the device.
+
+
+def encode_enumerate_request(flags: int = 0, send_command: int = SEND_COMMAND_UNUSED) -> bytes:
     """
     Encode PID 128: Enumerate Request for device discovery.
 
@@ -959,7 +964,14 @@ def encode_enumerate_request() -> bytes:
     Field layout:
     - Bytes 0-2: Proprietary header
     - Byte 3: Request flags (0 = full device info)
-    - Bytes 4-7: Unused/Reserved (0xFF)
+    - Byte 4: lower nibble Send Command (protocol 2.0+; sent to ONE device, not broadcast):
+              0 No Action, 1 Enable Expander Mode, 2 Disable Expander Mode, 3 REBOOT, 15 unused (default);
+              upper nibble 0xF reserved
+    - Bytes 5-7: Unused/Reserved (0xFF)
+
+    Args:
+        flags: Request flags (0 = full device info)
+        send_command: Action for the receiving Poco. The default (15) and 0 do nothing; 1-3 change or reboot the device.
 
     Returns:
         8 bytes ready to send as CAN data
@@ -969,11 +981,9 @@ def encode_enumerate_request() -> bytes:
         NMEA2K_INDUSTRY_MARINE,
         ProprietaryID.ENUMERATE_REQUEST
     )
-
-    payload = struct.pack('B', 0)  # Request flags
-    padding = b'\xFF\xFF\xFF\xFF'  # Unused bytes
-
-    return header + payload + padding
+    if not 0 <= send_command <= 15:
+        raise ValueError("send_command must be 0..15")
+    return header + bytes((flags & 0xFF, 0xF0 | send_command, 0xFF, 0xFF, 0xFF))
 
 
 def decode_enumerate_response(data: bytes) -> Optional[dict]:

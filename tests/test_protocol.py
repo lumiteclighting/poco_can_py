@@ -56,12 +56,15 @@ def test_protocol_encoding():
     print(f"  Data: {data.hex(' ').upper()}")
     print(f"  Breakdown:")
     print(f"    Bytes 0-2 (Header): {data[0:3].hex(' ').upper()}")
-    print(f"    Byte 3 (Switch): {data[3]}")
-    print(f"    Byte 4 (PocoFx): {data[4]}")
+    print(f"    Byte 3 (Action): {data[3]}")
+    print(f"    Byte 4 (Switch): {data[4]}")
+    print(f"    Byte 5 (PocoFx): {data[5]}")
 
+    # Layout per Poco-CAN-protocol.md PID 4 and the firmware: action, switch, PocoFx id
     assert len(data) == 8, "Wrong length"
-    assert data[3] == 10, "Wrong switch ID"
-    assert data[4] == 7, "Wrong PocoFx ID"
+    assert data[3] == 6, "Wrong action ID (PStart)"
+    assert data[4] == 10, "Wrong switch ID"
+    assert data[5] == 7, "Wrong PocoFx ID"
     print("  ✅ PASS")
 
     # Test 4: VSw PLI Raw Message
